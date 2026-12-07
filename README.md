@@ -1,134 +1,99 @@
 # Crypto Price Tracker
 
-React Native (CLI) + TypeScript + Yarn take-home. Live crypto markets from a **local mock WebSocket server** — no external APIs.
+React Native (CLI) + TypeScript + Yarn. The app talks to the local mock WebSocket server that ships inside `server/` — no third-party market APIs.
 
 ---
 
-## Requirements checklist
+## Getting started (from the ZIP)
 
-### Core
+You’ll need Node 22+, Yarn, and either an Android emulator or an iOS simulator. Android also needs `adb` available in your PATH.
 
-| Requirement | Status |
-|---|---|
-| Markets list with live ticker (symbol, last, 24h change) | Done |
-| Search / filter by name or symbol | Done |
-| Detail: mark, last, volume, high/low, funding | Done |
-| Orderbook top 10 + depth bars | Done |
-| Recent trades (~25) with side, time, highlight | Done |
-| Favorites + persistence (AsyncStorage) | Done |
-| Clean WS subscribe / unsubscribe / reconnect | Done |
-| Connection status UI | Done |
-| TypeScript | Done |
+Unzip, then install both the app and the mock server:
 
-### Bonus
+```bash
+cd Crypto
+yarn install
+yarn server:install
+```
 
-| Bonus | Status |
-|---|---|
-| Stress Test Mode (Normal / Fast / Extreme) | Done |
-| High-frequency performance (rAF, slice, memo, caps) | Done |
-| Candlestick mini chart (live OHLC from `candlestick_1m`) | Done |
-| Unit tests (Jest) | Done |
-| Mobile-friendly / responsive layout | Done |
+Open three terminals from the project root.
+
+**1. Mock server** (leave this running)
+
+```bash
+yarn server
+```
+
+It listens on `8080` for WebSocket and `3000` for the stress-test intervals API.
+
+**2. Metro**
+
+```bash
+yarn start
+```
+
+**3. Launch the app**
+
+```bash
+yarn android   # also sets adb reverse so localhost works on the emulator
+# or
+yarn ios
+```
+
+Once it’s up: markets should tick live, search and favorites should work, and opening a symbol should show orderbook, recent trades, and a small candlestick chart. On the detail screen you can switch Normal / Fast / Extreme to change how hard the mock server pushes updates.
+
+### If something looks stuck
+
+- Prices stuck on “—” or the badge says reconnecting → make sure `yarn server` is still up. On Android, run `yarn server:ports` and reload the app.
+- Using a real phone instead of an emulator → put your machine’s LAN IP in `src/config/env.ts` (`LAN_HOST_OVERRIDE`).
+- Port already in use → free `8080` / `3000` and restart the server.
+
+```bash
+yarn test
+```
 
 ---
 
-## How it works
+## What’s covered
 
-1. Start the **mock server** on your machine (`:8080` WebSocket, `:3000` intervals API).
-2. Open the app — one shared `WsManager` connects and stays alive.
-3. **Markets** subscribes to tickers for all symbols; search and favorites work offline of the socket.
-4. **Detail** adds orderbook + trades + candlesticks for one symbol and exposes stress-test presets.
-5. Leaving a screen unsubscribes. On disconnect, the client reconnects and re-subscribes.
+**Core:** live markets list, search, product detail (mark / last / high / low / volume / funding), orderbook top 10 with depth bars, recent trades with highlight, favorites via AsyncStorage, connection status, clean subscribe / unsubscribe / reconnect, TypeScript.
+
+**Extras:** Normal / Fast / Extreme stress mode, performance work under high update rates (rAF batching, slicing, memo, caps), candlestick mini chart from `candlestick_1m`, Jest tests, basic responsive layout.
+
+---
+
+## Rough architecture
+
+One shared `WsManager` owns the socket. Screens pull data through hooks (`useTicker`, `useOrderbook`, `useTrades`, `useCandles`, …). Leaving a screen drops the subscription. Stress presets hit `POST /intervals` on the mock server.
 
 ```text
 Mock server --WS--> WsManager --> hooks --> screens
 Mock server <--HTTP /intervals-- FrequencyControl
 ```
 
----
+Channels used: `v2/ticker`, `l2_orderbook`, `all_trades`, `candlestick_1m` (see `server/README.md`).
 
-## Quick start
-
-```bash
-yarn install
-yarn server:install
-
-# Terminal 1 — keep running
-yarn server
-
-# Terminal 2
-yarn start
-
-# Terminal 3
-yarn android   # also sets adb reverse for localhost
-# or
-yarn ios
-```
-
-If prices stay “—” / status reconnects: ensure `yarn server` is up, then `yarn server:ports` (Android) and reload.
-
-Physical device: set LAN IP in `src/config/env.ts` (`LAN_HOST_OVERRIDE`).
-
-### Reviewer path
-
-1. Markets prices update on Normal.
-2. Search + Favorites + star survive reload.
-3. Open a symbol → orderbook + trades + candlesticks live; connection badge green.
-4. Stress **Fast / Extreme** — UI stays usable; return to **Normal**.
+A few notes on the high-frequency path: updates are coalesced with `requestAnimationFrame`, orderbook is cut to 10 levels, trades are capped at 25, and candles are sampled into short OHLC bars so the chart fills during a session instead of waiting a full minute per bar.
 
 ---
 
-## Stress-test optimizations
-
-- `requestAnimationFrame` batching in ticker / orderbook / trades / candles hooks
-- Orderbook sliced to **10** levels (server sends 500)
-- Trades capped at **25**
-- Candles sampled into short OHLC bars (~2s) so the chart fills during a session (server 1m candles only roll once per minute)
-- `React.memo` on hot list/row components
-- Fixed row heights + width-% depth bars
-- Single shared WebSocket with ref-counted subscriptions
-
----
-
-## Layout
+## Folder map
 
 ```text
-src/screens/       Markets + Product Detail (+ .styles.ts)
-src/components/    UI (orderbook, trades, chart, …)
-src/hooks/         channel + favorites hooks
+src/screens/       Markets + Product Detail (+ separate style files)
+src/components/    orderbook, trades, chart, etc.
+src/hooks/         WS + favorites hooks
 src/ws/            WsManager
-src/theme/         color tokens
+src/theme/         colors
 src/api/           stress intervals
 server/            mock WebSocket server
 __tests__/         Jest
 ```
 
-Channels: `v2/ticker`, `l2_orderbook`, `all_trades`, `candlestick_1m` — see [`server/README.md`](server/README.md).
-
----
-
-## Tests
-
-```bash
-yarn test
-yarn test:coverage
-```
-
----
-
-## Scripts
-
-| Command | Purpose |
-|---|---|
-| `yarn server` | Mock WS + intervals API |
-| `yarn server:ports` | Android `adb reverse` 8080/3000 |
-| `yarn start` | Metro |
-| `yarn android` / `yarn ios` | Run app |
-| `yarn test` / `yarn test:coverage` | Jest |
+Useful scripts: `yarn server`, `yarn server:ports`, `yarn start`, `yarn android` / `yarn ios`, `yarn test`.
 
 ---
 
 ## If I had more time
 
-- Detox smoke for connect → list → detail
-- Historical candle backfill + zoomable chart library
+I’d add a Detox smoke path (connect → list → detail) and a richer candle chart with history / zoom.
